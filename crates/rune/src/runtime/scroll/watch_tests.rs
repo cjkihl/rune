@@ -19,7 +19,7 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
         .child(el().key("marker").size(10.0, 10.0).live_offset(&s.follow))
 }
 
-fn y(rt: &Runtime<S>, key: &str) -> f32 {
+fn y<T>(rt: &Runtime<T>, key: &str) -> f32 {
     rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect[1]).unwrap()
 }
 
@@ -588,7 +588,7 @@ fn on_scroll_offset_state_receives_exact_scroll_pos_mutates_state_and_commits() 
             .iter()
             .find(|n| n.key.as_deref() == Some("label"))
             .and_then(|n| n.text())
-            .map(|t| t.content.clone())
+            .map(|t| t.content.clone().into_string())
             .unwrap()
     }
 
@@ -762,7 +762,7 @@ fn on_scroll_offset_handler_delivers_state_access_and_live_only_skips_commit() {
         .iter()
         .find(|n| n.key.as_deref() == Some("label"))
         .and_then(|n| n.text())
-        .map(|t| t.content.clone())
+        .map(|t| t.content.clone().into_string())
         .unwrap();
     assert_eq!(label, "y=100");
 }
@@ -783,6 +783,7 @@ fn on_scroll_offset_state_live_only_without_live_subscriptions_stays_quiet() {
             .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, tx: &mut Tx| {
                 s.y = pos.offset[1];
                 s.calls += 1;
+                tx.set_title(format!("scroll={:.0}", pos.offset[1]));
                 tx.live_only();
             })
             .child(el().w_full().h(1000.0))
@@ -793,6 +794,7 @@ fn on_scroll_offset_state_live_only_without_live_subscriptions_stays_quiet() {
     assert!(!rt.frame(0.0));
     let commits0 = rt.stats.commits;
     assert_eq!(rt.state.calls, 1);
+    assert_eq!(rt.window_title(), Some("scroll=0"));
     assert!(!rt.live_pending());
 
     rt.wheel(100.0, 100.0, -60.0);
@@ -800,6 +802,7 @@ fn on_scroll_offset_state_live_only_without_live_subscriptions_stays_quiet() {
     assert_eq!(rt.state.calls, 2);
     assert_eq!(rt.state.y, 60.0);
     assert_eq!(rt.stats.commits, commits0);
+    assert_eq!(rt.window_title(), Some("scroll=60"), "live_only() must latch tx.set_title immediately");
     assert!(!rt.live_pending());
 
     for _ in 0..4 {
@@ -807,6 +810,57 @@ fn on_scroll_offset_state_live_only_without_live_subscriptions_stays_quiet() {
     }
     assert_eq!(rt.state.calls, 2);
     assert_eq!(rt.stats.commits, commits0);
+}
+
+#[test]
+fn on_scroll_offset_state_detach_and_reattach_at_same_offset_fires_cleanly() {
+    #[derive(Default)]
+    struct State {
+        attached: bool,
+        unrelated: u32,
+        seen: Vec<f32>,
+    }
+
+    fn view(s: &State, _: &mut Cx<State>) -> El {
+        let mut vp = col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false });
+        if s.attached {
+            vp = vp.on_scroll_offset_state(|st: &mut State, pos: ScrollPos, tx: &mut Tx| {
+                st.seen.push(pos.offset[1]);
+                tx.live_only();
+            });
+        }
+        col()
+            .size(300.0, 220.0)
+            .child(text(format!("u={}", s.unrelated)).h(20.0))
+            .child(vp.child(el().w_full().h(1000.0)))
+    }
+
+    let mut rt = Runtime::new(State { attached: true, ..State::default() }, view, (300.0, 220.0), Env::default());
+    rt.check_live_only(false);
+    rt.frame(0.0);
+    assert_eq!(rt.state.seen, vec![0.0]);
+
+    // Scroll to 40pt and confirm ordinary closure rebuilds do not re-fire.
+    rt.wheel(100.0, 120.0, -40.0);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.seen, vec![0.0, 40.0]);
+    rt.update(|s, _| s.unrelated += 1);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.seen, vec![0.0, 40.0], "ordinary rebuild must not re-fire");
+
+    // Detach observer while keeping the viewport at 40pt, then reattach at the same 40pt offset.
+    rt.update(|s, _| s.attached = false);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.seen, vec![0.0, 40.0]);
+    rt.update(|s, _| s.attached = true);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.seen, vec![0.0, 40.0, 40.0], "reattached observer must report current offset");
+
+    // Subsequent idle frames stay deduplicated.
+    for _ in 0..3 {
+        assert!(!rt.frame(1.0 / 60.0));
+    }
+    assert_eq!(rt.state.seen, vec![0.0, 40.0, 40.0]);
 }
 
 #[test]

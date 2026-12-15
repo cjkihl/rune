@@ -70,6 +70,7 @@ pub(crate) struct ScrollTables {
     /// Viewports whose `El::stick_bottom_stop_at` fired this step while virtual lists exist,
     /// storing `(viewport_id, stop_offset)` for pre-paint virtual mount & re-anchoring.
     pub(in crate::runtime) stop_reanchor: Vec<(NodeId, f64)>,
+    pub(in crate::runtime) has_tx_watch: bool,
 }
 
 impl ScrollTables {
@@ -95,6 +96,7 @@ impl ScrollTables {
             web_wheel_claim: None,
             snap_scratch: Default::default(),
             stop_reanchor: Vec::new(),
+            has_tx_watch: false,
         }
     }
 

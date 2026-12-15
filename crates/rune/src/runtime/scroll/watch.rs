@@ -118,6 +118,7 @@ impl RuntimeCore {
     pub(in crate::runtime) fn tell_scroll_offsets(&mut self, instant: bool) -> bool {
         let now = self.clock;
         let mut expired_hold = false;
+        let mut noted_tx = false;
         let mut calls: Vec<PendingTell> = Vec::new();
         let coast_id = match self.pointer.touch_scroll() {
             Some(super::touch::TouchScroll::Coasting { id, .. }) => Some(id),
@@ -167,6 +168,7 @@ impl RuntimeCore {
                 .is_some_and(|h| h.on_scroll_offset_tx.is_some())
             {
                 st.tx_watch.note_frame_source(source);
+                noted_tx |= st.tx_watch.is_active();
             }
             let offset = [st.x.offset as f32, st.offset as f32 + st.slack.height()];
             let max = [st.x.max as f32, st.max as f32];
@@ -206,6 +208,9 @@ impl RuntimeCore {
                 }
             }
         }
+        if noted_tx {
+            self.scroll.has_tx_watch = true;
+        }
         for call in &calls {
             match call {
                 PendingTell::Observer(f, at, scrolled) => {
@@ -228,14 +233,45 @@ impl RuntimeCore {
     ///
     /// Returns `true` when any callback triggered a follow-up frame (state mutation commit,
     /// pending `Tx` work, or `Live` wake). When a callback calls `Tx::live_only`, view commits
-    /// are skipped.
+    /// are skipped while non-view transaction requests (such as `Tx::set_title`) still latch.
     pub(in crate::runtime) fn report_scroll_offset_tx(&mut self, app: &mut dyn AppDriver) -> bool {
         let lists = self.node_lists();
+        if lists.on_scroll_offset_tx.is_empty() && !self.scroll.has_tx_watch {
+            return false;
+        }
+        if self.scroll.has_tx_watch {
+            // Reset cached delivery state when a viewport detaches its `on_scroll_offset_tx`
+            // observer (without resetting ordinary same-viewport closure rebuilds), so later
+            // reattachment at an unchanged scroll geometry delivers cleanly.
+            let mut still_armed = false;
+            for (&id, st) in &mut self.scroll.scrolls {
+                if !st.tx_watch.is_active() {
+                    continue;
+                }
+                let attached = self
+                    .tree
+                    .node_index
+                    .get(&id)
+                    .and_then(|&idx| self.tree.nodes.get(idx))
+                    .is_some_and(|n| {
+                        n.handlers
+                            .get()
+                            .is_some_and(|h| h.on_scroll_offset_tx.is_some())
+                    });
+                if attached {
+                    still_armed = true;
+                } else {
+                    st.tx_watch.clear();
+                }
+            }
+            self.scroll.has_tx_watch = still_armed;
+        }
         if lists.on_scroll_offset_tx.is_empty() {
             return false;
         }
         let mut calls: Vec<(crate::el::ScrollOffsetTxFn, crate::ScrollPos, bool, NodeId)> =
             Vec::new();
+        let mut any_tx_active = false;
         for &i in &lists.on_scroll_offset_tx {
             if self.subtree_exiting(i) {
                 continue;
@@ -266,7 +302,11 @@ impl RuntimeCore {
             };
             let frame_source = st.tx_watch.take_frame_source();
             let source = if has_sync_watch {
-                frame_source
+                // `tell_scroll_offsets` already consumed the pre-keep `ScrollMode` source into
+                // `frame_source`. Peek `st.mode.hand().source` non-destructively so a post-`build`
+                // `follow_keeps()` adjustment still reports its real source alongside post-keep
+                // geometry without stealing `st.mode` from coexisting `on_scroll_offset`.
+                scroll_mode::merge_source(frame_source, st.mode.hand().source)
             } else {
                 let mode_source = match scroll_mode::step(&mut st.mode, ModeEvent::Take)
                     .into_iter()
@@ -283,6 +323,10 @@ impl RuntimeCore {
             if let Some(at) = step_tx(&mut st.tx_watch, at, f) {
                 calls.push((f.clone(), at, node_local, node_id));
             }
+            any_tx_active |= st.tx_watch.is_active();
+        }
+        if any_tx_active {
+            self.scroll.has_tx_watch = true;
         }
         if calls.is_empty() {
             return false;
@@ -324,19 +368,26 @@ impl RuntimeCore {
             let retained_only = one.take_cold(|cold| &mut cold.retained_only);
             if live_only {
                 one.strip_live_only_motion();
+                let dirty_before = self.commit.dirty;
+                self.latch_requests(app, &mut one);
+                self.schedule_tx_wakes(&mut one);
                 self.frame.live_only_skips += 1;
                 if self.frame.has_live_subscriptions() {
                     self.frame.live.set();
                 }
-                let had_work = one.frame_work();
+                let had_work =
+                    one.frame_work() || one.request_poll || (!dirty_before && self.commit.dirty);
                 crate::runtime::input::action::merge(&mut self.frame.pending, one);
                 any_followup |= had_work || self.live_pending();
             } else if retained_only {
-                let tokens = one
-                    .cold()
-                    .map_or(&[][..], |c| c.retained_invalidations.as_slice());
-                let all_owned_here = !tokens.is_empty()
-                    && tokens.iter().all(|t| self.commit.retained.owns_token(t));
+                let all_owned_here = one.cold().is_some_and(|c| {
+                    !c.retained_invalidations.is_empty()
+                        && c.retained_invalidations
+                            .iter()
+                            .all(|t| self.commit.retained.owns_token(t))
+                });
+                self.latch_requests(app, &mut one);
+                self.schedule_tx_wakes(&mut one);
                 if !local_only {
                     any_shared = true;
                 }
@@ -346,6 +397,8 @@ impl RuntimeCore {
                 }
                 any_followup = true;
             } else {
+                self.latch_requests(app, &mut one);
+                self.schedule_tx_wakes(&mut one);
                 if !local_only {
                     any_shared = true;
                 }
@@ -397,6 +450,20 @@ impl std::fmt::Debug for TxWatch {
 }
 
 impl TxWatch {
+    #[inline]
+    pub(in crate::runtime) fn is_active(&self) -> bool {
+        self.told.is_some()
+            || self.handler.is_some()
+            || self.frame_source != crate::ScrollSource::None
+    }
+
+    #[inline]
+    pub(in crate::runtime) fn clear(&mut self) {
+        self.told = None;
+        self.handler = None;
+        self.frame_source = crate::ScrollSource::None;
+    }
+
     #[inline]
     pub(in crate::runtime) fn note_frame_source(&mut self, source: crate::ScrollSource) {
         self.frame_source = scroll_mode::merge_source(self.frame_source, source);
