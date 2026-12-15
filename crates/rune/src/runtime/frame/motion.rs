@@ -436,10 +436,12 @@ impl RuntimeCore {
         let mut build_anim = self.build();
         // Compensate drawn motion, leaving unrelated layout and growth springs alone.
         let mut chrome_projected = false;
+        let mut kept_moved = false;
         for _ in 0..3 {
             if !self.follow_keeps() {
                 break;
             }
+            kept_moved = true;
             if self.project_kept_chrome(instant_scroll) {
                 chrome_projected = true;
                 self.sync_scroll_updates(
@@ -456,6 +458,18 @@ impl RuntimeCore {
             // not forced fresh (`off_once`) and the prior pass did not mutate interaction tracks or
             // land unseen virtual entrances. Without advancing `keep.frame`, `keep_begin` sees
             // `second == true` and drops `PaintKeep` (`k.on = false`), forcing a full-tree repaint.
+            if !forced_off && self.paint.fast.can_reuse_keep_same_frame() {
+                self.paint.advance_keep_frame();
+            }
+            build_anim |= self.build();
+        }
+        // Reconcile synchronous `on_scroll_offset` with post-`follow_keeps()` geometry/source so
+        // coexisting `on_scroll_offset` and `on_scroll_offset_tx` receive the exact same final
+        // `ScrollPos` in every frame (already-projected `scroll_chrome` deduplicates cleanly).
+        if kept_moved && self.tell_scroll_offsets(instant_scroll) {
+            chrome_projected = true;
+            self.sync_scroll_updates(app, completions_queued, &mut sources, &mut waits, &mut animating);
+            self.paint.record_moved(self.scene.paint_changed().iter().copied());
             if !forced_off && self.paint.fast.can_reuse_keep_same_frame() {
                 self.paint.advance_keep_frame();
             }

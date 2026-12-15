@@ -576,37 +576,22 @@ fn horizontal_touch_rebound_on_scroll_xy_reports_edge_return_and_stick_bottom_re
 #[test]
 fn on_scroll_offset_state_receives_exact_scroll_pos_mutates_state_and_commits() {
     #[derive(Default)]
-    struct State {
-        seen: Vec<ScrollPos>,
-        last_y: f32,
-        unrelated: u32,
-    }
+    struct State { seen: Vec<ScrollPos>, last_y: f32, unrelated: u32 }
 
     fn label_text(rt: &Runtime<State>) -> String {
-        rt.tree
-            .nodes
-            .iter()
-            .find(|n| n.key.as_deref() == Some("label"))
-            .and_then(|n| n.text())
-            .map(|t| t.content.clone().into_string())
-            .unwrap()
+        rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("label"))
+            .and_then(|n| n.text()).map(|t| t.content.clone().into_string()).unwrap()
     }
 
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        col()
-            .size(300.0, 240.0)
+        col().size(300.0, 240.0)
             .child(text(format!("y={:.0}:u={}", s.last_y, s.unrelated)).key("label").h(40.0))
-            .child(
-                col()
-                    .key("scroll")
-                    .size(300.0, 200.0)
-                    .scroll(ScrollSpec { stick_bottom: false })
-                    .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, _tx: &mut Tx| {
-                        s.seen.push(pos);
-                        s.last_y = pos.offset[1];
-                    })
-                    .child(el().w_full().h(1000.0)),
-            )
+            .child(col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false })
+                .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, _tx: &mut Tx| {
+                    s.seen.push(pos);
+                    s.last_y = pos.offset[1];
+                })
+                .child(el().w_full().h(1000.0)))
     }
 
     // Packing invariant: El, Node, and Handlers stay unchanged and plain elements skip HandlersRare.
@@ -619,47 +604,27 @@ fn on_scroll_offset_state_receives_exact_scroll_pos_mutates_state_and_commits() 
     assert!(el().on_press(|_: &mut ()| {}).handlers.get().unwrap().rare.is_empty());
 
     let mut rt = Runtime::new(State::default(), view, (300.0, 240.0), Env::default());
-    // Initial layout delivers initial ScrollPos and schedules a commit.
     assert!(rt.frame(0.0));
-    assert_eq!(
-        rt.state.seen.as_slice(),
-        &[ScrollPos {
-            offset: [0.0, 0.0],
-            max: [0.0, 800.0],
-            viewport: [300.0, 200.0],
-            drawn: [300.0, 200.0],
-            direction: Direction::Ltr,
-            source: ScrollSource::None,
-        }]
-    );
-    // Commit frame renders initial state and settles without re-firing.
+    assert_eq!(rt.state.seen.as_slice(), &[ScrollPos {
+        offset: [0.0, 0.0], max: [0.0, 800.0], viewport: [300.0, 200.0],
+        drawn: [300.0, 200.0], direction: Direction::Ltr, source: ScrollSource::None,
+    }]);
     assert!(!rt.frame(1.0 / 60.0));
     assert_eq!(label_text(&rt), "y=0:u=0");
     assert_eq!(rt.state.seen.len(), 1);
 
-    // Idle frames must deduplicate completely.
     let commits_idle = rt.stats.commits;
-    for _ in 0..5 {
-        assert!(!rt.frame(1.0 / 60.0));
-    }
-    assert_eq!(rt.state.seen.len(), 1);
-    assert_eq!(rt.stats.commits, commits_idle);
+    for _ in 0..5 { assert!(!rt.frame(1.0 / 60.0)); }
+    assert_eq!((rt.state.seen.len(), rt.stats.commits), (1, commits_idle));
 
     // Wheel scroll reports exact ScrollPos (Direct), mutates state, and commits updated view.
     rt.wheel(100.0, 120.0, -40.0);
     assert!(rt.frame(1.0 / 60.0));
     assert_eq!(rt.state.seen.len(), 2);
-    assert_eq!(
-        rt.state.seen[1],
-        ScrollPos {
-            offset: [0.0, 40.0],
-            max: [0.0, 800.0],
-            viewport: [300.0, 200.0],
-            drawn: [300.0, 200.0],
-            direction: Direction::Ltr,
-            source: ScrollSource::Direct,
-        }
-    );
+    assert_eq!(rt.state.seen[1], ScrollPos {
+        offset: [0.0, 40.0], max: [0.0, 800.0], viewport: [300.0, 200.0],
+        drawn: [300.0, 200.0], direction: Direction::Ltr, source: ScrollSource::Direct,
+    });
     assert!(!rt.frame(1.0 / 60.0));
     assert_eq!(label_text(&rt), "y=40:u=0");
     assert!(rt.stats.commits > commits_idle);
@@ -668,8 +633,7 @@ fn on_scroll_offset_state_receives_exact_scroll_pos_mutates_state_and_commits() 
     rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 180.0));
     assert!(rt.frame(1.0 / 60.0));
     assert_eq!(rt.state.seen.len(), 3);
-    assert_eq!(rt.state.seen[2].offset, [0.0, 180.0]);
-    assert_eq!(rt.state.seen[2].source, ScrollSource::Programmatic);
+    assert_eq!((rt.state.seen[2].offset, rt.state.seen[2].source), ([0.0, 180.0], ScrollSource::Programmatic));
     assert!(!rt.frame(1.0 / 60.0));
     assert_eq!(label_text(&rt), "y=180:u=0");
 
@@ -682,45 +646,30 @@ fn on_scroll_offset_state_receives_exact_scroll_pos_mutates_state_and_commits() 
 
 #[test]
 fn on_scroll_offset_handler_delivers_state_access_and_live_only_skips_commit() {
-    struct State {
-        live_only: bool,
-        last_pos: Option<ScrollPos>,
-        calls: usize,
-        marker: Live<[f32; 2]>,
-    }
+    struct State { live_only: bool, last_pos: Option<ScrollPos>, calls: usize, marker: Live<[f32; 2]> }
 
-    // Non-generic component builder using `StateAccess`.
     fn scroll_box(child: El, on_scroll: impl Fn(StateAccess<'_>, ScrollPos, &mut Tx) + 'static) -> El {
-        col()
-            .key("scroll")
-            .size(300.0, 200.0)
-            .scroll(ScrollSpec { stick_bottom: false })
-            .on_scroll_offset_handler(on_scroll)
-            .child(child)
+        col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false })
+            .on_scroll_offset_handler(on_scroll).child(child)
     }
 
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let label = s.last_pos.map_or(0.0, |p| p.offset[1]);
-        col()
-            .size(300.0, 240.0)
+        col().size(300.0, 240.0)
             .child(text(format!("y={label:.0}")).key("label").h(40.0))
             .child(scroll_box(el().w_full().h(1000.0), |state: StateAccess<'_>, pos: ScrollPos, tx: &mut Tx| {
                 let Some(st) = state.cast::<State>() else { return };
                 st.calls += 1;
                 st.last_pos = Some(pos);
                 st.marker.set([0.0, pos.offset[1]]);
-                if st.live_only {
-                    tx.live_only();
-                }
+                if st.live_only { tx.live_only(); }
             }))
             .child(el().key("marker").absolute(0.0, 0.0).size(10.0, 10.0).live_offset(&s.marker))
     }
 
     let mut rt = Runtime::new(
         State { live_only: true, last_pos: None, calls: 0, marker: Live::new([0.0, 0.0]) },
-        view,
-        (300.0, 240.0),
-        Env::default(),
+        view, (300.0, 240.0), Env::default(),
     );
     rt.check_live_only(false);
     rt.set_live_waker(std::sync::Arc::new(|| {}));
@@ -728,25 +677,18 @@ fn on_scroll_offset_handler_delivers_state_access_and_live_only_skips_commit() {
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.calls, 1);
 
-    // While live_only is true, scrolling mutates state and latches Live without committing.
-    let commits0 = rt.stats.commits;
-    let skips0 = rt.live_only_events();
+    let (commits0, skips0) = (rt.stats.commits, rt.live_only_events());
     rt.wheel(100.0, 120.0, -75.0);
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.calls, 2);
-    assert_eq!(rt.state.last_pos.unwrap().offset, [0.0, 75.0]);
-    assert_eq!(rt.state.last_pos.unwrap().source, ScrollSource::Direct);
+    assert_eq!((rt.state.last_pos.unwrap().offset, rt.state.last_pos.unwrap().source), ([0.0, 75.0], ScrollSource::Direct));
     assert_eq!(rt.stats.commits, commits0, "tx.live_only() must skip view commits");
     assert_eq!(rt.live_only_events(), skips0 + 1);
     assert_eq!(y(&rt, "marker"), 75.0, "Live value updated in live_only handler must still draw");
 
-    // Idle frames do not fire again or commit.
-    for _ in 0..4 {
-        assert!(!rt.frame(1.0 / 60.0));
-    }
-    assert_eq!(rt.state.calls, 2);
-    assert_eq!(rt.stats.commits, commits0);
+    for _ in 0..4 { assert!(!rt.frame(1.0 / 60.0)); }
+    assert_eq!((rt.state.calls, rt.stats.commits), (2, commits0));
 
     // Disabling live_only lets the next scroll commit cleanly and update the rendered view.
     rt.state.live_only = false;
@@ -756,30 +698,18 @@ fn on_scroll_offset_handler_delivers_state_access_and_live_only_skips_commit() {
     assert_eq!(rt.state.calls, 3);
     assert_eq!(rt.state.last_pos.unwrap().offset, [0.0, 100.0]);
     assert_eq!(rt.stats.commits, commits0 + 1);
-    let label = rt
-        .tree
-        .nodes
-        .iter()
-        .find(|n| n.key.as_deref() == Some("label"))
-        .and_then(|n| n.text())
-        .map(|t| t.content.clone().into_string())
-        .unwrap();
+    let label = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("label"))
+        .and_then(|n| n.text()).map(|t| t.content.clone().into_string()).unwrap();
     assert_eq!(label, "y=100");
 }
 
 #[test]
 fn on_scroll_offset_state_live_only_without_live_subscriptions_stays_quiet() {
     #[derive(Default)]
-    struct State {
-        y: f32,
-        calls: usize,
-    }
+    struct State { y: f32, calls: usize }
 
     fn view(_: &State, _: &mut Cx<State>) -> El {
-        col()
-            .key("scroll")
-            .size(300.0, 200.0)
-            .scroll(ScrollSpec { stick_bottom: false })
+        col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false })
             .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, tx: &mut Tx| {
                 s.y = pos.offset[1];
                 s.calls += 1;
@@ -793,33 +723,21 @@ fn on_scroll_offset_state_live_only_without_live_subscriptions_stays_quiet() {
     rt.check_live_only(false);
     assert!(!rt.frame(0.0));
     let commits0 = rt.stats.commits;
-    assert_eq!(rt.state.calls, 1);
-    assert_eq!(rt.window_title(), Some("scroll=0"));
-    assert!(!rt.live_pending());
+    assert_eq!((rt.state.calls, rt.window_title(), rt.live_pending()), (1, Some("scroll=0"), false));
 
     rt.wheel(100.0, 100.0, -60.0);
     assert!(!rt.frame(1.0 / 60.0));
-    assert_eq!(rt.state.calls, 2);
-    assert_eq!(rt.state.y, 60.0);
-    assert_eq!(rt.stats.commits, commits0);
+    assert_eq!((rt.state.calls, rt.state.y, rt.stats.commits, rt.live_pending()), (2, 60.0, commits0, false));
     assert_eq!(rt.window_title(), Some("scroll=60"), "live_only() must latch tx.set_title immediately");
-    assert!(!rt.live_pending());
 
-    for _ in 0..4 {
-        assert!(!rt.frame(1.0 / 60.0));
-    }
-    assert_eq!(rt.state.calls, 2);
-    assert_eq!(rt.stats.commits, commits0);
+    for _ in 0..4 { assert!(!rt.frame(1.0 / 60.0)); }
+    assert_eq!((rt.state.calls, rt.stats.commits), (2, commits0));
 }
 
 #[test]
 fn on_scroll_offset_state_detach_and_reattach_at_same_offset_fires_cleanly() {
     #[derive(Default)]
-    struct State {
-        attached: bool,
-        unrelated: u32,
-        seen: Vec<f32>,
-    }
+    struct State { attached: bool, unrelated: u32, seen: Vec<f32> }
 
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let mut vp = col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false });
@@ -829,10 +747,7 @@ fn on_scroll_offset_state_detach_and_reattach_at_same_offset_fires_cleanly() {
                 tx.live_only();
             });
         }
-        col()
-            .size(300.0, 220.0)
-            .child(text(format!("u={}", s.unrelated)).h(20.0))
-            .child(vp.child(el().w_full().h(1000.0)))
+        col().size(300.0, 220.0).child(text(format!("u={}", s.unrelated)).h(20.0)).child(vp.child(el().w_full().h(1000.0)))
     }
 
     let mut rt = Runtime::new(State { attached: true, ..State::default() }, view, (300.0, 220.0), Env::default());
@@ -840,7 +755,6 @@ fn on_scroll_offset_state_detach_and_reattach_at_same_offset_fires_cleanly() {
     rt.frame(0.0);
     assert_eq!(rt.state.seen, vec![0.0]);
 
-    // Scroll to 40pt and confirm ordinary closure rebuilds do not re-fire.
     rt.wheel(100.0, 120.0, -40.0);
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.seen, vec![0.0, 40.0]);
@@ -856,10 +770,7 @@ fn on_scroll_offset_state_detach_and_reattach_at_same_offset_fires_cleanly() {
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.seen, vec![0.0, 40.0, 40.0], "reattached observer must report current offset");
 
-    // Subsequent idle frames stay deduplicated.
-    for _ in 0..3 {
-        assert!(!rt.frame(1.0 / 60.0));
-    }
+    for _ in 0..3 { assert!(!rt.frame(1.0 / 60.0)); }
     assert_eq!(rt.state.seen, vec![0.0, 40.0, 40.0]);
 }
 
@@ -867,41 +778,22 @@ fn on_scroll_offset_state_detach_and_reattach_at_same_offset_fires_cleanly() {
 fn on_scroll_offset_state_coexists_with_on_scroll_offset_without_interference() {
     use std::cell::RefCell;
 
-    struct State {
-        follow: Live<[f32; 2]>,
-        sync_log: Rc<RefCell<Vec<ScrollPos>>>,
-        tx_log: Vec<ScrollPos>,
-    }
+    struct State { follow: Live<[f32; 2]>, sync_log: Rc<RefCell<Vec<ScrollPos>>>, tx_log: Vec<ScrollPos> }
 
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        let follow = s.follow.clone();
-        let sync_log = s.sync_log.clone();
-        col()
-            .size(300.0, 300.0)
-            .child(
-                col()
-                    .key("scroll")
-                    .size(300.0, 200.0)
-                    .scroll(ScrollSpec { stick_bottom: false })
-                    .on_scroll_offset(move |pos: ScrollPos| {
-                        sync_log.borrow_mut().push(pos);
-                        follow.set([0.0, -pos.offset[1]]);
-                    })
-                    .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, tx: &mut Tx| {
-                        s.tx_log.push(pos);
-                        tx.live_only();
-                    })
-                    .child(el().key("content").w_full().h(1000.0)),
-            )
+        let (follow, sync_log) = (s.follow.clone(), s.sync_log.clone());
+        col().size(300.0, 300.0)
+            .child(col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false })
+                .on_scroll_offset(move |pos: ScrollPos| { sync_log.borrow_mut().push(pos); follow.set([0.0, -pos.offset[1]]); })
+                .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, tx: &mut Tx| { s.tx_log.push(pos); tx.live_only(); })
+                .child(el().key("content").w_full().h(1000.0)))
             .child(el().key("marker").size(10.0, 10.0).live_offset(&s.follow))
     }
 
     let sync_log = Rc::new(RefCell::new(Vec::new()));
     let mut rt = Runtime::new(
         State { follow: Live::new([0.0, 0.0]), sync_log: sync_log.clone(), tx_log: Vec::new() },
-        view,
-        (300.0, 300.0),
-        Env::default(),
+        view, (300.0, 300.0), Env::default(),
     );
     rt.check_live_only(false);
     rt.set_live_waker(std::sync::Arc::new(|| {}));
@@ -917,37 +809,71 @@ fn on_scroll_offset_state_coexists_with_on_scroll_offset_without_interference() 
     sync_log.borrow_mut().clear();
     rt.state.tx_log.clear();
 
-    // Direct wheel scroll: zero-commit `on_scroll_offset` still applies in the SAME frame,
-    // and both observers receive the exact same `ScrollPos` (including `ScrollSource::Direct`).
     rt.wheel(100.0, 100.0, -35.0);
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        y(&rt, "marker") - marker0,
-        y(&rt, "content") - content0,
-        "on_scroll_offset live marker must still land in the same frame"
-    );
+    assert_eq!(y(&rt, "marker") - marker0, y(&rt, "content") - content0, "on_scroll_offset live marker must land same frame");
     assert_eq!(sync_log.borrow().as_slice(), rt.state.tx_log.as_slice());
-    assert_eq!(rt.state.tx_log.len(), 1);
-    assert_eq!(rt.state.tx_log[0].offset, [0.0, 35.0]);
-    assert_eq!(rt.state.tx_log[0].source, ScrollSource::Direct);
+    assert_eq!((rt.state.tx_log.len(), rt.state.tx_log[0].offset, rt.state.tx_log[0].source), (1, [0.0, 35.0], ScrollSource::Direct));
 
-    // Programmatic scroll also preserves identical `ScrollPos` for both observers.
     rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 120.0));
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        y(&rt, "marker") - marker0,
-        y(&rt, "content") - content0,
-        "on_scroll_offset live marker must track programmatic scroll in the same frame"
-    );
+    assert_eq!(y(&rt, "marker") - marker0, y(&rt, "content") - content0, "on_scroll_offset must track programmatic scroll same frame");
     assert_eq!(sync_log.borrow().last().copied(), rt.state.tx_log.last().copied());
-    assert_eq!(rt.state.tx_log.last().unwrap().offset, [0.0, 120.0]);
-    assert_eq!(rt.state.tx_log.last().unwrap().source, ScrollSource::Programmatic);
+    assert_eq!((rt.state.tx_log.last().unwrap().offset, rt.state.tx_log.last().unwrap().source), ([0.0, 120.0], ScrollSource::Programmatic));
 
-    // Idle frames fire neither observer.
     let (sync_n, tx_n) = (sync_log.borrow().len(), rt.state.tx_log.len());
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
+    for _ in 0..4 { rt.frame(1.0 / 60.0); }
+    assert_eq!((sync_log.borrow().len(), rt.state.tx_log.len()), (sync_n, tx_n));
+}
+
+#[test]
+fn follow_keeps_delivers_identical_post_keep_scroll_pos_to_sync_and_stateful_observers() {
+    use std::cell::RefCell;
+
+    struct State { grow_h: f32, follow: Live<[f32; 2]>, sync_log: Rc<RefCell<Vec<ScrollPos>>>, tx_log: Vec<ScrollPos> }
+
+    fn view(s: &State, _: &mut Cx<State>) -> El {
+        let (follow, sync_log) = (s.follow.clone(), s.sync_log.clone());
+        col().size(300.0, 220.0)
+            .child(col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false })
+                .on_scroll_offset(move |pos: ScrollPos| { sync_log.borrow_mut().push(pos); follow.set([0.0, -pos.offset[1]]); })
+                .on_scroll_offset_state(|st: &mut State, pos: ScrollPos, tx: &mut Tx| { st.tx_log.push(pos); tx.live_only(); })
+                .child(col().key("stack").w_full().growth(GrowthSpec::default())
+                    .child(el().key("lead").w_full().h(400.0))
+                    .child(el().key("grow").w_full().h(s.grow_h))
+                    .child(el().key("tail").w_full().h(35.0))
+                    .child(el().w_full().h(200.0))))
+            .child(el().key("marker").absolute(0.0, 0.0).size(10.0, 10.0).live_offset(&s.follow))
     }
-    assert_eq!(sync_log.borrow().len(), sync_n);
-    assert_eq!(rt.state.tx_log.len(), tx_n);
+
+    let sync_log = Rc::new(RefCell::new(Vec::new()));
+    let mut rt = Runtime::new(
+        State { grow_h: 37.0, follow: Live::new([0.0, 0.0]), sync_log: sync_log.clone(), tx_log: Vec::new() },
+        view, (300.0, 220.0), Env::new(false, 1.0),
+    );
+    rt.check_live_only(false);
+    rt.set_live_waker(std::sync::Arc::new(|| {}));
+    rt.frame(0.0);
+    rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 300.0));
+    rt.frame(1.0 / 120.0);
+    sync_log.borrow_mut().clear();
+    rt.state.tx_log.clear();
+
+    // Growing above a kept row triggers `follow_keeps()` across multiple animation frames.
+    rt.update(|s, tx| { s.grow_h = 130.0; tx.keep_on_screen("tail"); });
+    let mut moved_frames = 0usize;
+    for _ in 0..80 {
+        let prev_len = rt.state.tx_log.len();
+        rt.frame(1.0 / 120.0);
+        if rt.state.tx_log.len() > prev_len {
+            moved_frames += 1;
+            let last_sync = sync_log.borrow().last().copied().unwrap();
+            let last_tx = *rt.state.tx_log.last().unwrap();
+            assert_eq!(last_sync, last_tx, "sync and stateful observers must match post-follow_keeps()");
+            assert_eq!(last_tx.source, ScrollSource::Programmatic);
+            assert!((y(&rt, "marker") + last_tx.offset[1]).abs() < 0.05);
+        }
+    }
+    assert!(moved_frames >= 3, "expected multi-frame follow_keeps motion, got {moved_frames}");
+    assert!(rt.state.tx_log.last().unwrap().offset[1] > 380.0);
 }
