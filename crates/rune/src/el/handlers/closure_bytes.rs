@@ -146,6 +146,7 @@ impl HandlersRare {
             .saturating_add(opt_rc_closure_bytes_dedup(&self.on_visible, seen))
             .saturating_add(opt_rc_closure_bytes_dedup(&self.on_mount, seen))
             .saturating_add(opt_rc_closure_bytes_dedup(&self.on_scroll_offset, seen))
+            .saturating_add(opt_rc_closure_bytes_dedup(&self.on_scroll_offset_tx, seen))
             .saturating_add(opt_rc_closure_bytes_dedup(&self.selection_copy, seen))
             .saturating_add(opt_rc_closure_bytes_dedup(&self.selection_copy_html, seen))
             .saturating_add(opt_rc_closure_bytes_dedup(&self.on_selection_change, seen));
@@ -204,6 +205,7 @@ impl HandlersRare {
             + usize::from(self.on_visible.is_some())
             + usize::from(self.on_mount.is_some())
             + usize::from(self.on_scroll_offset.is_some())
+            + usize::from(self.on_scroll_offset_tx.is_some())
             + usize::from(self.selection_copy.is_some())
             + usize::from(self.selection_copy_html.is_some())
             + usize::from(self.virtual_document_copy.is_some())

@@ -10,7 +10,7 @@ use crate::cold::{Cold, Empty};
 use crate::el::{
     A11yActionFn, AnimCompleteFn, AnyPressFn, AtBottomFn, BackGestureFn, Cursor, DragEndFn, DragFn,
     DragOutFn, DropSpec, InputKeyFn, LanguagesFn, LayoutTxFn, MagicTapFn, ModalSpec, PasteFn,
-    PointerFn, PointerMotionFn, PressFn, ScrollOffsetFn, ScrollSnapFn, SelectionChangeFn,
+    PointerFn, PointerMotionFn, PressFn, ScrollOffsetFn, ScrollOffsetTxFn, ScrollSnapFn, SelectionChangeFn,
     SelectionCopy, SelectionMenuBuildFn, SelectionMenuPickFn, SystemContextMenuActionFn,
     SystemContextMenuBuildFn, VirtualDocumentCopy,
     VisibleRowsDetailFn, VisibleRowsFn, WindowFocusFn,
@@ -266,6 +266,7 @@ pub(crate) struct HandlersRare {
     /// `El::reveal_caret_into`: trailing caret rect of the last visible revealed grapheme.
     pub reveal_caret: Option<crate::Live<[f32; 4]>>,
     pub on_scroll_offset: Option<ScrollOffsetFn>,
+    pub on_scroll_offset_tx: Option<ScrollOffsetTxFn>,
     pub selection_copy: Option<SelectionCopy>,
     pub selection_copy_html: Option<SelectionCopy>,
     pub virtual_document_copy: Option<VirtualDocumentCopy>,
@@ -648,6 +649,7 @@ impl Empty for HandlersRare {
         drawn_rect: None,
         reveal_caret: None,
         on_scroll_offset: None,
+        on_scroll_offset_tx: None,
         selection_copy: None,
         selection_copy_html: None,
         virtual_document_copy: None,

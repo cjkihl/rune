@@ -339,6 +339,12 @@ impl El {
     }
 
     #[inline(never)]
+    fn set_on_scroll_offset_tx_inner(mut self, f: crate::el::ScrollOffsetTxFn) -> Self {
+        self.handlers.on_scroll_offset_tx = Some(f);
+        self
+    }
+
+    #[inline(never)]
     fn chain_scroll_offset_inner(mut self, next: crate::el::ScrollOffsetFn) -> Self {
         let h = &mut *self.handlers;
         h.on_scroll_offset = Some(match h.on_scroll_offset.take() {
@@ -693,5 +699,50 @@ impl El {
     /// installed observer first and `f` second.
     pub fn chain_scroll_offset(self, f: impl Fn(ScrollPos) + 'static) -> Self {
         self.chain_scroll_offset_inner(Rc::new(f))
+    }
+
+    /// Stateful counterpart to [`El::on_scroll_offset`]: called with `&mut S`, the viewport's
+    /// [`ScrollPos`], and a [`Tx`] once after initial layout and whenever the viewport's scroll
+    /// offset, scroll range, viewport/drawn size, or writing direction changes.
+    ///
+    /// Runs in the frame's stateful scroll-report phase without disturbing [`El::on_scroll_offset`];
+    /// both may coexist on the same scroll viewport. State mutations trigger a view commit unless
+    /// the handler calls [`Tx::live_only`] (which still latches any [`Live`](crate::Live) updates
+    /// and transaction requests without re-running the view). Unchanged idle frames and commits
+    /// that leave scroll geometry unchanged do not re-fire the callback.
+    ///
+    /// ```
+    /// # use rune::{ScrollPos, ScrollSpec, Tx, col};
+    /// # struct App { scroll_y: f32 }
+    /// # let _ =
+    /// col()
+    ///     .scroll(ScrollSpec::default())
+    ///     .on_scroll_offset_state(|s: &mut App, pos: ScrollPos, _tx: &mut Tx| {
+    ///         s.scroll_y = pos.offset[1];
+    ///     })
+    /// # ;
+    /// ```
+    pub fn on_scroll_offset_state<S: 'static>(
+        self,
+        f: impl Fn(&mut S, ScrollPos, &mut Tx) + 'static,
+    ) -> Self {
+        self.set_on_scroll_offset_tx_inner(Rc::new(move |s, pos, tx| f(downcast::<S>(s), pos, tx)))
+    }
+
+    /// [`El::on_scroll_offset_state`] delivering the active state via [`StateAccess`] so
+    /// non-generic component builders can observe scroll offsets without naming the app's state
+    /// type `S`.
+    ///
+    /// Call [`StateAccess::cast`] inside `f` to skip cleanly if a playground stage was dropped, or
+    /// [`StateAccess::downcast`] when `S` is required. Call [`Tx::live_only`] when the handler
+    /// only updates [`Live`](crate::Live) values or bookkeeping without changing what the view
+    /// renders.
+    pub fn on_scroll_offset_handler(
+        self,
+        f: impl Fn(StateAccess<'_>, ScrollPos, &mut Tx) + 'static,
+    ) -> Self {
+        self.set_on_scroll_offset_tx_inner(Rc::new(move |s, pos, tx| {
+            f(StateAccess::new(s), pos, tx)
+        }))
     }
 }

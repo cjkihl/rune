@@ -202,6 +202,9 @@ pub(crate) struct ScrollState {
     /// What `El::on_scroll_offset` has been told, and which handler heard it
     /// (`runtime/scroll/watch.rs`).
     pub(super) watch: super::scroll_watch::Watch,
+    /// What `El::on_scroll_offset_state` / `El::on_scroll_offset_handler` has been told
+    /// (`runtime/scroll/watch.rs`).
+    pub(super) tx_watch: super::scroll_watch::TxWatch,
     /// Declarative scroll-chrome delivery state (`runtime/scroll/watch.rs`).
     pub(super) chrome_watch: super::scroll_watch::ChromeWatch,
     /// The spring `Tx::scroll_to_with` gave the running glide, on both axes; `GLIDE` when none.

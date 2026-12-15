@@ -332,6 +332,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare) 
         drawn_rect,
         reveal_caret,
         on_scroll_offset,
+        on_scroll_offset_tx,
         selection_copy,
         selection_copy_html,
         virtual_document_copy,
@@ -456,6 +457,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare) 
             _ => false,
         }
         && a.on_scroll_offset.is_some() == on_scroll_offset.is_some()
+        && a.on_scroll_offset_tx.is_some() == on_scroll_offset_tx.is_some()
         && a.selection_copy.is_some() == selection_copy.is_some()
         && a.selection_copy_html.is_some() == selection_copy_html.is_some()
         && a.virtual_document_copy.as_ref().map(|v| v.revision)

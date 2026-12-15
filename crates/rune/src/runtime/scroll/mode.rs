@@ -57,7 +57,7 @@ fn source_rank(source: crate::ScrollSource) -> u8 {
     }
 }
 
-fn merge_source(current: crate::ScrollSource, next: crate::ScrollSource) -> crate::ScrollSource {
+pub(in crate::runtime) fn merge_source(current: crate::ScrollSource, next: crate::ScrollSource) -> crate::ScrollSource {
     if source_rank(next) > source_rank(current) { next } else { current }
 }
 
