@@ -9,7 +9,7 @@ use rune_objc::core_video::{CVTime, CVTimeFlags};
 use super::backend::{create_cv_link, detach_cv_link, host_clock_frequency, on_ca_tick};
 use super::callback::Callback;
 use super::timing::{millihertz_period_ns, nominal_period_ns, target_time};
-use super::{LAST_FAILURE, failure, pacing};
+use super::{LAST_FAILURE, failure, failure_message, pacing};
 
 #[test]
 fn target_time_converts_future_and_past_host_timestamps() {
@@ -787,4 +787,12 @@ fn resolve_ca_tick_exact_16_period_boundary_and_ancient_phase_alignment() {
                 <= Duration::from_micros(1)
         );
     }
+}
+
+#[test]
+fn a_failure_while_the_displays_sleep_is_not_worded_as_one() {
+    let asleep = failure_message("creation", -6661, true);
+    assert!(asleep.contains("waits for a display to wake") && asleep.contains("-6661"), "{asleep}");
+    assert!(!asleep.to_ascii_lowercase().contains("fail"), "{asleep}");
+    assert_eq!(failure_message("start()", -6661, false), "rune: display link start() failed: -6661");
 }

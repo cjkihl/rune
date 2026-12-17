@@ -102,16 +102,42 @@ static CREATE_FAILED: AtomicBool = AtomicBool::new(false);
 /// The last creation or `start()` failure's CoreVideo status (cleared once one succeeds), and when it failed.
 static LAST_FAILURE: Mutex<Option<(i32, Instant)>> = Mutex::new(None);
 
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGMainDisplayID() -> u32;
+    fn CGDisplayIsAsleep(display: u32) -> u32;
+}
+
+fn main_display_asleep() -> bool {
+    // SAFETY: `CGMainDisplayID` and `CGDisplayIsAsleep` are pure CoreGraphics display queries.
+    unsafe { CGDisplayIsAsleep(CGMainDisplayID()) != 0 }
+}
+
+/// What a failed creation or `start()` prints. While the displays sleep, CoreVideo refuses every
+/// link until one wakes and the surface presents unpaced meanwhile: expected, so not worded as a
+/// failure (apps that grade stderr by keywords such as "failed" would otherwise flag a normal
+/// launch with the screen off).
+fn failure_message(what: &str, status: i32, displays_asleep: bool) -> String {
+    if displays_asleep {
+        format!(
+            "rune: display link {what} waits for a display to wake (CoreVideo status {status}); \
+             presenting unpaced until then"
+        )
+    } else {
+        format!("rune: display link {what} failed: {status}")
+    }
+}
+
 fn record_failure(what: &str, status: i32, now: Instant) {
     if !CREATE_FAILED.swap(true, Ordering::Relaxed) {
-        eprintln!("display link {what} failed: {status}");
+        eprintln!("{}", failure_message(what, status, main_display_asleep()));
     }
     *crate::sync::lock_unpoisoned(&LAST_FAILURE) = Some((status, now));
 }
 
 fn clear_failure() {
     if CREATE_FAILED.swap(false, Ordering::Relaxed) {
-        eprintln!("display link created once a display woke");
+        eprintln!("rune: display link created once a display woke");
     }
     *crate::sync::lock_unpoisoned(&LAST_FAILURE) = None;
 }
